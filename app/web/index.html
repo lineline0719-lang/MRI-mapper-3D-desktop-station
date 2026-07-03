@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Volume Rendering Viewer</title>
+    <link rel="stylesheet" href="style.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Three.js & OrbitControls (オフライン・ローカル同梱版) -->
+    <script src="three.min.js"></script>
+    <script src="OrbitControls.js"></script>
+</head>
+<body>
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container"></div>
+
+    <!-- UI Overlay Panel -->
+    <div class="ui-panel">
+        <header>
+            <h1>MRI 3D Workbench</h1>
+            <p>WebGL Volume Reconstruction</p>
+        </header>
+
+        <!-- Loading indicator -->
+        <div id="loading">
+            <div class="spinner"></div>
+            <span>3Dデータをロード中...</span>
+        </div>
+
+        <!-- Controls (Hidden during load) -->
+        <div id="controls" style="display: none;">
+            <div class="control-group">
+                <label for="render-mode">描画モード (Mode)</label>
+                <select id="render-mode">
+                    <option value="0">MIP (最大値投影)</option>
+                    <option value="1" selected>Volume (半透明ボリューム)</option>
+                    <option value="2">Isovalue (等値面抽出)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label>しきい値カット (Threshold Min/Max)</label>
+                <div class="range-sliders">
+                    <input type="range" id="threshold-min" min="0" max="255" value="30">
+                    <input type="range" id="threshold-max" min="0" max="255" value="255">
+                </div>
+                <div class="range-values">
+                    <span id="val-min">30</span>
+                    <span id="val-max">255</span>
+                </div>
+            </div>
+
+            <div class="control-group" id="opacity-group">
+                <label for="opacity-multiplier">不透明度倍率 (Opacity)</label>
+                <input type="range" id="opacity-multiplier" min="0.05" max="3.0" step="0.05" value="1.0">
+                <span class="slider-value" id="val-opacity">1.0</span>
+            </div>
+
+            <div class="control-group">
+                <label for="z-scale">Z軸奥行き倍率 (Z-Scale / Depth)</label>
+                <input type="range" id="z-scale" min="0.2" max="5.0" step="0.1" value="1.0">
+                <span class="slider-value" id="val-zscale">1.0x</span>
+            </div>
+
+            <div class="control-group" id="iso-group" style="display: none;">
+                <label for="iso-value">等値面値 (Surface Isovalue)</label>
+                <input type="range" id="iso-value" min="5" max="250" value="80">
+                <span class="slider-value" id="val-iso">80</span>
+            </div>
+
+            <div class="control-group">
+                <label for="colormap">カラーマップ (Colormap)</label>
+                <select id="colormap">
+                    <option value="0" selected>Grayscale (白黒)</option>
+                    <option value="1">Bone (骨調/マゼンタ黄)</option>
+                    <option value="2">Rainbow (ジェット色)</option>
+                    <option value="3">Cool (シアン・マゼンタ)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label for="step-size">品質・サンプリング数 (Quality)</label>
+                <select id="step-size">
+                    <option value="128">低 (128 steps) - 高速</option>
+                    <option value="256" selected>中 (256 steps) - 標準</option>
+                    <option value="512">高 (512 steps) - 精細</option>
+                </select>
+            </div>
+
+            <!-- View Adjust Buttons -->
+            <div class="btn-grid" style="grid-template-columns: 1fr;">
+                <button id="btn-reset">カメラリセット</button>
+            </div>
+        </div>
+
+        <footer>
+            <p>MRI Workbench 3D Engine</p>
+        </footer>
+    </div>
+
+    <!-- WebGL Renderer Script -->
+    <script src="viewer.js"></script>
+</body>
+</html>
