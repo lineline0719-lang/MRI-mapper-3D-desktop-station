@@ -422,16 +422,13 @@ class ROIManager:
         rows = int(self.app.display_rows.get())
         idx = self.app._tile_index_at_canvas_coords(event.x, event.y)
         if idx is None:
-            origin = getattr(self.app.canvas, "image_origin", (0, 0))
-            cx, cy = event.x - origin[0], event.y - origin[1]
-            if cx >= 0 and cy >= 0:
-                canvas_w = max(1, self.app.canvas.winfo_width())
-                canvas_h = max(1, self.app.canvas.winfo_height())
-                grid_w = canvas_w // cols
-                grid_h = canvas_h // rows
-                col = min(max(0, int(cx // grid_w)), cols - 1)
-                row = min(max(0, int(cy // grid_h)), rows - 1)
-                idx = row * cols + col
+            canvas_w = max(1, self.app.canvas.winfo_width())
+            canvas_h = max(1, self.app.canvas.winfo_height())
+            grid_w = canvas_w / cols
+            grid_h = canvas_h / rows
+            col = min(max(0, int(event.x // grid_w)), cols - 1)
+            row = min(max(0, int(event.y // grid_h)), rows - 1)
+            idx = row * cols + col
 
         if idx is not None and 0 <= idx < len(self.app.tile_assignments):
             # タイルが切り替わる場合は ROI 選択をリセット

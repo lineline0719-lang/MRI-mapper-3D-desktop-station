@@ -15,8 +15,8 @@ An ultra-lightweight, zero-install desktop workstation for DICOM and NIfTI visua
 * **Responsive Resize**: The canvas automatically scales images with bilinear interpolation, preserving the original pixel aspect ratio when the window is resized.
 
 ### 2. Reconstruction & Processing
-* **Multiplanar Reconstruction (MPR)**: One-click 1×3 layout displaying orthogonal slices (Axial, Sagittal, Coronal) reconstructed on-the-fly using voxel spacing metrics from DICOM metadata.
-* **Curved MPR (Path Extraction)**: Draw a freehand or polygon path on any 2D viewer and extract a straightened curved projection plane along the path (e.g., for spine or blood vessels). The result is registered as a new series in the list.
+* **Multiplanar Reconstruction (MPR)**: One-click 1×3 layout displaying orthogonal slices (Axial, Sagittal, Coronal) reconstructed on-the-fly using voxel spacing metrics from DICOM metadata. You can directly export the 3D volume along the active viewing plane (Axial, Sagittal, or Coronal) into a NIfTI file. The correct affine orientation matrices (sform/qform) and the current Window/Level (WW/WL) display range are saved inside the NIfTI header, allowing external viewers like ITK-SNAP or 3D Slicer to automatically load it in the proper alignment and contrast.
+* **Curved MPR (Path Extraction)**: Draw a freehand or polygon path on any 2D viewer and extract a straightened curved projection plane along the path (e.g., for spine or blood vessels). The result is registered as a new series in the list, and can be fully exported to NIfTI format.
 * **Smooth Window/Level (WL) Control**: Direct entry fields, interactive sliders, and right-click drag (horizontal for Window, vertical for Level) applied seamlessly.
 
 ### 3. Quantitative Analysis & ROI

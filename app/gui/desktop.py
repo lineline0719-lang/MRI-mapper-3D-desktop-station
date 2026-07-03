@@ -119,8 +119,12 @@ class MRIWorkbench(tk.Tk):
         ttk.Button(file_group, text="Open NIfTI",  command=self.choose_nifti).grid(row=0, column=1, sticky="ew", padx=(6, 0))
         ttk.Button(file_group, text="Load DICOM",  command=self.load_series).grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         
+        # Save & Export Buttons at Row 2
+        ttk.Button(file_group, text="Save Image",  command=self.save_active_slice_image).grid(row=2, column=0, sticky="ew", pady=(4, 0))
+        ttk.Button(file_group, text="Export NIfTI", command=self.export_series_as_nifti).grid(row=2, column=1, sticky="ew", padx=(6, 0), pady=(4, 0))
+        
         path_frame = ttk.Frame(file_group)
-        path_frame.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        path_frame.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         path_frame.columnconfigure(0, weight=1)
         self.folder_var = tk.StringVar()
         ttk.Entry(path_frame, textvariable=self.folder_var, width=28).grid(row=0, column=0, sticky="ew")
@@ -240,12 +244,16 @@ class MRIWorkbench(tk.Tk):
         self.series_list.bind("<ButtonPress-1>", self.tiles.on_series_drag_start)
         self.series_list.bind("<B1-Motion>", self.tiles.on_series_drag_motion)
 
-        ttk.Label(left, text="Slice").grid(row=2, column=0, sticky="w")
+        # Delete Selected Series ボタンを追加 (row=2)
+        self.btn_delete_series = ttk.Button(left, text="Delete Selected Series", command=self.delete_selected_series)
+        self.btn_delete_series.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+
+        ttk.Label(left, text="Slice").grid(row=3, column=0, sticky="w")
         self.slice_var = tk.IntVar(value=0)
         self.slice_scale = ttk.Scale(left, from_=0, to=0, orient="horizontal", command=self.on_slice_change)
-        self.slice_scale.grid(row=3, column=0, sticky="ew", pady=(4, 0))
+        self.slice_scale.grid(row=4, column=0, sticky="ew", pady=(4, 0))
         self.slice_label = ttk.Label(left, text="0 / 0")
-        self.slice_label.grid(row=4, column=0, sticky="w", pady=(4, 0))
+        self.slice_label.grid(row=5, column=0, sticky="w", pady=(4, 0))
 
     def _build_canvas_panel(self, content: ttk.PanedWindow) -> None:
         """メインキャンバスエリア（画像表示・ステータスバー）を構築する。"""
@@ -406,6 +414,13 @@ class MRIWorkbench(tk.Tk):
             # Parse vox_offset (offset 108, float32)
             vox_offset = struct.unpack("<f", header_bytes[108:112])[0]
             
+            # Parse cal_min (offset 120, float32) and cal_max (offset 124, float32)
+            cal_min, cal_max = struct.unpack("<ff", header_bytes[120:128])
+            nii_win, nii_lev = None, None
+            if cal_max > cal_min:
+                nii_win = cal_max - cal_min
+                nii_lev = (cal_max + cal_min) / 2.0
+            
             # Read voxels
             f.seek(int(vox_offset))
             voxel_bytes = f.read()
@@ -460,6 +475,8 @@ class MRIWorkbench(tk.Tk):
                     "rescale_intercept": 0.0,
                     "pixel_spacing": [spacing_y, spacing_x],
                     "slice_spacing": spacing_z,
+                    "window": nii_win,
+                    "level": nii_lev,
                 }
             )
             imgs.append(img)
@@ -496,7 +513,12 @@ class MRIWorkbench(tk.Tk):
                     imgs = self.series.get(uid, []) if uid else []
                     if imgs:
                         idx = min(self.slice_var.get(), len(imgs) - 1)
-                        win, lev = self._wl_from_array(imgs[idx].pixels)
+                        meta = imgs[idx].metadata or {}
+                        if meta.get("window") is not None and meta.get("level") is not None:
+                            win = str(meta.get("window"))
+                            lev = str(meta.get("level"))
+                        else:
+                            win, lev = self._wl_from_array(imgs[idx].pixels)
                         self.tile_assignments[0]["window"] = win
                         self.tile_assignments[0]["level"] = lev
                 except Exception:
@@ -547,7 +569,12 @@ class MRIWorkbench(tk.Tk):
                 si = min(last, len(imgs) - 1) if imgs else 0
                 self.tile_assignments[tile_idx]["slice_index"] = si
                 # W/L も初期化
-                win, lev = self._wl_from_array(imgs[si].pixels) if imgs else ("", "")
+                meta = imgs[si].metadata or {} if imgs else {}
+                if meta.get("window") is not None and meta.get("level") is not None:
+                    win = str(meta.get("window"))
+                    lev = str(meta.get("level"))
+                else:
+                    win, lev = self._wl_from_array(imgs[si].pixels) if imgs else ("", "")
                 self.tile_assignments[tile_idx]["window"] = win
                 self.tile_assignments[tile_idx]["level"] = lev
             self.refresh_slice()
@@ -1197,10 +1224,15 @@ class MRIWorkbench(tk.Tk):
                 uid = uids[i]
                 imgs = self.series.get(uid, [])
                 si = min(slice_idx, len(imgs) - 1) if imgs else 0
-                try:
-                    win, lev = self._wl_from_array(imgs[si].pixels) if imgs else ("", "")
-                except Exception:
-                    win, lev = "", ""
+                meta = imgs[si].metadata or {} if imgs else {}
+                if meta.get("window") is not None and meta.get("level") is not None:
+                    win = str(meta.get("window"))
+                    lev = str(meta.get("level"))
+                else:
+                    try:
+                        win, lev = self._wl_from_array(imgs[si].pixels) if imgs else ("", "")
+                    except Exception:
+                        win, lev = "", ""
                 self.tile_assignments.append({
                     "series_uid": uid,
                     "slice_index": si,
@@ -1559,7 +1591,12 @@ class MRIWorkbench(tk.Tk):
         x_mid = W // 2
         
         # 輝度初期範囲の計算用
-        win, lev = self._wl_from_array(imgs[z_mid].pixels) if imgs else ("", "")
+        meta = imgs[z_mid].metadata or {} if imgs else {}
+        if meta.get("window") is not None and meta.get("level") is not None:
+            win = str(meta.get("window"))
+            lev = str(meta.get("level"))
+        else:
+            win, lev = self._wl_from_array(imgs[z_mid].pixels) if imgs else ("", "")
         
         self.tile_assignments = [
             # Tile 0: Axial
@@ -1749,14 +1786,339 @@ class MRIWorkbench(tk.Tk):
         img_pil = Image.fromarray(curved_raw)
         img_pil = img_pil.resize((M, new_h), Image.Resampling.BILINEAR)
         curved_rescaled = np.array(img_pil)
-        
         # 上下反転（Z軸の向きを標準医療用表示に合わせる）
         curved_rescaled = np.flipud(curved_rescaled)
         return curved_rescaled
 
+    def save_active_slice_image(self) -> None:
+        """アクティブなタイルの現在の表示スライスを画像ファイル（PNG/JPEG）として保存する。"""
+        if not self.current_series_uid:
+            messagebox.showwarning("Save Image", "No image loaded.")
+            return
+            
+        # アクティブタイルの情報を取得
+        idx = self.active_tile if self.active_tile is not None else 0
+        if idx >= len(self.tile_assignments):
+            messagebox.showwarning("Save Image", "No active tile found.")
+            return
+            
+        assign = self.tile_assignments[idx]
+        series_uid = assign.get("series_uid")
+        if not series_uid:
+            messagebox.showwarning("Save Image", "No series loaded in active tile.")
+            return
+            
+        slice_idx = int(assign.get("slice_index", 0))
+        view_plane = assign.get("view_plane", "axial")
+        
+        # 配列データを取得
+        imgs = self.series.get(series_uid) if series_uid in self.series else None
+        if not imgs:
+            if self.current_image is not None:
+                arr = self.current_image
+                win = self.window_var.get()
+                lev = self.level_var.get()
+            else:
+                messagebox.showwarning("Save Image", "No image found in active tile.")
+                return
+        else:
+            if view_plane == "axial":
+                arr = imgs[min(max(0, slice_idx), len(imgs) - 1)].pixels
+            else:
+                vol_info = self.get_series_volume(series_uid)
+                if vol_info:
+                    vol, dx, dy, dz = vol_info
+                    D, H, W = vol.shape
+                    if view_plane == "sagittal":
+                        x_idx = min(max(0, slice_idx), W - 1)
+                        slice_raw = vol[:, :, x_idx]
+                        img_pil = Image.fromarray(slice_raw)
+                        new_h = int(round(D * dz / dy))
+                        img_pil = img_pil.resize((H, new_h), Image.Resampling.BILINEAR)
+                        arr = np.flipud(np.array(img_pil))
+                    else: # coronal
+                        y_idx = min(max(0, slice_idx), H - 1)
+                        slice_raw = vol[:, y_idx, :]
+                        img_pil = Image.fromarray(slice_raw)
+                        new_h = int(round(D * dz / dx))
+                        img_pil = img_pil.resize((W, new_h), Image.Resampling.BILINEAR)
+                        arr = np.flipud(np.array(img_pil))
+                else:
+                    arr = imgs[0].pixels
+            
+            win = assign.get("window", "")
+            lev = assign.get("level", "")
 
+        # 表示画像へ変換 (WL適用)
+        img = self._to_display_image(arr, window=win, level=lev)
+        
+        # ファイル保存ダイアログ
+        file_path = filedialog.asksaveasfilename(
+            title="Save Active Slice Image",
+            defaultextension=".png",
+            filetypes=[("PNG Image", "*.png"), ("JPEG Image", "*.jpg"), ("All Files", "*.*")]
+        )
+        if not file_path:
+            return
+            
+        try:
+            img.save(file_path)
+            self.status_var.set(f"Saved slice image to: {Path(file_path).name}")
+            messagebox.showinfo("Save Success", f"画像を保存しました:\n{file_path}")
+        except Exception as e:
+            messagebox.showerror("Save Error", f"画像の保存に失敗しました:\n{e}")
 
+    def export_series_as_nifti(self) -> None:
+        """選択されているシリーズをNIfTIファイルとしてエクスポートする。"""
+        if not self.current_series_uid:
+            messagebox.showwarning("Export Series", "No series selected.")
+            return
+            
+        uid = self.current_series_uid
+        imgs = self.series.get(uid, [])
+        if not imgs:
+            messagebox.showwarning("Export Series", "Selected series has no images.")
+            return
+            
+        # アクティブタイルの断面（view_plane）情報を取得
+        idx = self.active_tile if self.active_tile is not None else 0
+        assign = self.tile_assignments[idx] if (idx is not None and idx < len(self.tile_assignments)) else {}
+        view_plane = assign.get("view_plane", "axial")
+        
+        # ファイル保存ダイアログを開く
+        file_path = filedialog.asksaveasfilename(
+            title=f"Export Series as NIfTI ({view_plane.upper()} view)",
+            defaultextension=".nii",
+            filetypes=[("NIfTI File", "*.nii"), ("Compressed NIfTI File", "*.nii.gz"), ("All Files", "*.*")]
+        )
+        if not file_path:
+            return
+            
+        try:
+            vol_info = self.get_series_volume(uid)
+            if not vol_info:
+                messagebox.showwarning("Export Series", "3Dボリュームの再構成に失敗しました。")
+                return
+            orig_vol, dx, dy, dz = vol_info
+            D, H, W = orig_vol.shape
+            
+            # 各断面（view_plane）の定義に沿って、出力配列と物理スケールを構築
+            if view_plane == "axial":
+                try:
+                    imgs_sorted = sorted(imgs, key=lambda x: x.position[2] if x.position else x.instance_number)
+                except Exception:
+                    imgs_sorted = sorted(imgs, key=lambda x: x.instance_number)
+                
+                h = imgs_sorted[0].rows
+                w = imgs_sorted[0].columns
+                d = len(imgs_sorted)
+                
+                vol = np.zeros((w, h, d), dtype=np.float32)
+                for z, img in enumerate(imgs_sorted):
+                    pix = img.pixels.astype(np.float32)
+                    slice_2d = np.flipud(pix).T
+                    vol[:, :, z] = slice_2d
+                    
+                spacing_x = dx
+                spacing_y = dy
+                spacing_z = dz
+                
+            elif view_plane == "sagittal":
+                # Z解像度をアスペクト比に合わせてリサイズ
+                new_h = int(round(D * dz / dy))
+                if new_h < 1:
+                    new_h = 1
+                
+                w = H
+                h = new_h
+                d = W
+                
+                vol = np.zeros((w, h, d), dtype=np.float32)
+                for x in range(W):
+                    slice_raw = orig_vol[:, :, x]
+                    img_pil = Image.fromarray(slice_raw)
+                    img_pil = img_pil.resize((H, new_h), Image.Resampling.BILINEAR)
+                    vol[:, :, x] = np.array(img_pil).T
+                    
+                spacing_x = dy
+                spacing_y = dy
+                spacing_z = dx
+                
+            else:  # coronal
+                # Z解像度をアスペクト比に合わせてリサイズ
+                new_h = int(round(D * dz / dx))
+                if new_h < 1:
+                    new_h = 1
+                
+                w = W
+                h = new_h
+                d = H
+                
+                vol = np.zeros((w, h, d), dtype=np.float32)
+                for y in range(H):
+                    slice_raw = orig_vol[:, y, :]
+                    img_pil = Image.fromarray(slice_raw)
+                    img_pil = img_pil.resize((W, new_h), Image.Resampling.BILINEAR)
+                    vol[:, :, y] = np.array(img_pil).T
+                    
+                spacing_x = dx
+                spacing_y = dx
+                spacing_z = dy
+                
+            # NIfTI-1 ヘッダーを作成 (348 bytes)
+            header = bytearray(348)
+            
+            # sizeof_hdr = 348
+            struct.pack_into("<i", header, 0, 348)
+            # dim[8] = [3, w, h, d, 1, 1, 1, 1]
+            struct.pack_into("<" + "h" * 8, header, 40, 3, w, h, d, 1, 1, 1, 1)
+            # datatype = 16 (float32)
+            struct.pack_into("<h", header, 70, 16)
+            # bitpix = 32
+            struct.pack_into("<h", header, 72, 32)
+            # pixdim[8] = [1.0, spacing_x, spacing_y, spacing_z, 1.0, 1.0, 1.0, 1.0]
+            struct.pack_into("<" + "f" * 8, header, 76, 1.0, spacing_x, spacing_y, spacing_z, 1.0, 1.0, 1.0, 1.0)
+            # vox_offset = 352.0
+            struct.pack_into("<f", header, 108, 352.0)
+            # scl_slope = 1.0, scl_inter = 0.0
+            struct.pack_into("<f", header, 112, 1.0)
+            struct.pack_into("<f", header, 116, 0.0)
+            
+            # active tile W/L を取得して cal_min, cal_max を計算してヘッダーにパッキングする
+            w_val = self._float_or_none(assign.get("window", ""))
+            l_val = self._float_or_none(assign.get("level", ""))
+            if w_val is None:
+                w_val = self._float_or_none(self.window_var.get())
+            if l_val is None:
+                l_val = self._float_or_none(self.level_var.get())
+                
+            if w_val is not None and l_val is not None and w_val > 0:
+                cal_min = float(l_val - w_val / 2.0)
+                cal_max = float(l_val + w_val / 2.0)
+            else:
+                finite = vol[np.isfinite(vol)]
+                if finite.size:
+                    lo, hi = np.percentile(finite, [1, 99])
+                    cal_min = float(lo)
+                    cal_max = float(hi)
+                else:
+                    cal_min = 0.0
+                    cal_max = 255.0
+                    
+            struct.pack_into("<f", header, 120, cal_min)
+            struct.pack_into("<f", header, 124, cal_max)
+            
+            # qform_code = 1, sform_code = 1 をセット (ビューワーでの自動方向推定を有効化)
+            struct.pack_into("<h", header, 252, 1)
+            struct.pack_into("<h", header, 254, 1)
+            
+            # 各view_planeに応じたsform (srow_x/y/z) アフィンアライメント行列を構築して埋め込む
+            if view_plane == "axial":
+                sx = [spacing_x, 0.0, 0.0, 0.0]
+                sy = [0.0, spacing_y, 0.0, 0.0]
+                sz = [0.0, 0.0, spacing_z, 0.0]
+            elif view_plane == "sagittal":
+                sx = [0.0, 0.0, spacing_z, 0.0]
+                sy = [spacing_x, 0.0, 0.0, 0.0]
+                sz = [0.0, spacing_y, 0.0, 0.0]
+            else:  # coronal
+                sx = [spacing_x, 0.0, 0.0, 0.0]
+                sy = [0.0, 0.0, spacing_z, 0.0]
+                sz = [0.0, spacing_y, 0.0, 0.0]
+                
+            struct.pack_into("<ffff", header, 280, *sx)
+            struct.pack_into("<ffff", header, 296, *sy)
+            struct.pack_into("<ffff", header, 312, *sz)
+            
+            # magic = b"n+1\x00"
+            header[344:348] = b"n+1\x00"
+            
+            # 352バイトアライメント用のパディング (4 bytes)
+            padding = b"\x00" * 4
+            
+            # ボリュームデータをFortran順（order='F'）でバイナリ化
+            voxel_bytes = vol.tobytes(order='F')
+            
+            # 出力（.gz拡張子の場合はGzip圧縮）
+            if file_path.endswith(".gz"):
+                with gzip.open(file_path, "wb") as f:
+                    f.write(header)
+                    f.write(padding)
+                    f.write(voxel_bytes)
+            else:
+                with open(file_path, "wb") as f:
+                    f.write(header)
+                    f.write(padding)
+                    f.write(voxel_bytes)
+                    
+            self.status_var.set(f"Exported series to NIfTI ({view_plane}): {Path(file_path).name}")
+            messagebox.showinfo("Export Success", f"シリーズをNIfTI({view_plane}面)として出力しました:\n{file_path}")
+            
+        except Exception as e:
+            import traceback
+            print(traceback.format_exc())
+            messagebox.showerror("Export Error", f"NIfTIエクスポートに失敗しました:\n{e}")
 
+    def delete_selected_series(self) -> None:
+        """選択されているシリーズをリストおよびメモリから削除する。"""
+        selection = self.series_list.curselection()
+        if not selection:
+            messagebox.showwarning("Delete Series", "削除するシリーズを選択してください。")
+            return
+            
+        # 削除の確認ダイアログ
+        if not messagebox.askyesno("Delete Series", f"選択された {len(selection)} 件のシリーズを削除しますか？"):
+            return
+            
+        # 選択された UID を特定
+        deleted_uids = []
+        for idx in reversed(selection):  # インデックスのズレ防止のため逆順で処理
+            uid = self.series_list_uids[idx]
+            deleted_uids.append(uid)
+            
+            # メモリから削除
+            self.series.pop(uid, None)
+            self._volume_cache.pop(uid, None)
+            
+        # タイル割り当てのクリーンアップ（描画エラー回避）
+        for assign in self.tile_assignments:
+            if assign.get("series_uid") in deleted_uids:
+                assign["series_uid"] = ""
+                assign["slice_index"] = 0
+                assign["window"] = ""
+                assign["level"] = ""
+                
+        # シリーズリストUIを再構築
+        self.series_list.delete(0, tk.END)
+        self.series_list_uids = []
+        for uid, images in self.series.items():
+            first = images[0]
+            label = f"{first.series_description}  ({len(images)} images)"
+            self.series_list.insert(tk.END, label)
+            self.series_list.itemconfig(tk.END, foreground="#111111")
+            self.series_list_uids.append(uid)
+            
+        # アクティブシリーズが削除された場合、別のシリーズを選択
+        if self.current_series_uid in deleted_uids:
+            if self.series_list_uids:
+                self.series_list.selection_set(0)
+                self.on_series_select()
+            else:
+                self.current_series_uid = None
+                self.current_image = None
+                self.current_map = None
+                self.slice_scale.configure(to=0)
+                self.slice_var.set(0)
+                self.slice_label.configure(text="0 / 0")
+                # キャンバスをクリア
+                self.canvas.delete("all")
+                self.status_var.set("No series loaded")
+        else:
+            # 削除後にリストの選択状態を更新
+            if self.current_series_uid in self.series_list_uids:
+                new_sel = self.series_list_uids.index(self.current_series_uid)
+                self.series_list.selection_set(new_sel)
+            self.refresh_slice()
 
 
 def main() -> None:

@@ -94,16 +94,36 @@ class TileManager:
     # ── タイル操作 ──────────────────────────────────────────────────────────
 
     def tile_index_at_canvas_coords(self, cx: int, cy: int) -> int | None:
-        """キャンバスローカル座標からタイルインデックスを返す。なければ None。"""
+        """キャンバスローカル座標からタイルインデックスを返す。"""
         layout = self.app._last_tile_layout
         if layout is None:
             return None
-        positions = layout.get("canvas_positions")
-        if not positions:
+            
+        rows = layout.get("rows", 1)
+        cols = layout.get("cols", 1)
+        combined_size = layout.get("combined_size", (1, 1))
+        origin = layout.get("origin", (0, 0))
+        
+        ox, oy = origin
+        rx = cx - ox
+        ry = cy - oy
+        
+        # リスケール後のグリッド全体サイズ
+        scale = self.app.display_scale
+        grid_w = combined_size[0] * scale
+        grid_h = combined_size[1] * scale
+        
+        if grid_w <= 0 or grid_h <= 0:
             return None
-        for idx, (l, t, r, b) in enumerate(positions):
-            if l <= cx <= r and t <= cy <= b:
-                return idx
+            
+        # グリッドの描画範囲内にあるかチェック
+        if 0 <= rx <= grid_w and 0 <= ry <= grid_h:
+            cell_w = grid_w / cols
+            cell_h = grid_h / rows
+            col = min(max(0, int(rx // cell_w)), cols - 1)
+            row = min(max(0, int(ry // cell_h)), rows - 1)
+            return row * cols + col
+            
         return None
 
     def draw_active_tile_border(self) -> None:
